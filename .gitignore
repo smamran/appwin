@@ -1,0 +1,40 @@
+# Build artifacts (GCC / MinGW / MSVC)
+*.o
+*.obj
+*.d
+*.res
+*.exe
+*.dll
+*.lib
+*.a
+*.pdb
+*.ilk
+*.exp
+*.map
+*.idb
+
+# Build directories
+build/
+bin/
+obj/
+out/
+Debug/
+Release/
+x64/
+x86/
+
+# Visual Studio / IDE / Editor
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+*~
+
+# Windows OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
