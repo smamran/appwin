@@ -8,7 +8,6 @@
 #define IDC_BTN_STOP      103
 #define IDC_CHK_LOOP      104
 #define IDC_BTN_MUTE      105
-#define IDC_SLIDER_SEEK   106
 #define IDC_SLIDER_VOL    107
 #define IDC_LBL_TITLE     108
 #define IDC_LBL_INFO      109

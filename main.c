@@ -11,8 +11,6 @@
 #include "wav.h"
 #include "player.h"
 
-#define SEEK_SLIDER_MAX 1000
-
 typedef struct AppState {
     HWND hwnd;
     HWND btn_open;
@@ -20,7 +18,6 @@ typedef struct AppState {
     HWND btn_stop;
     HWND chk_loop;
     HWND btn_mute;
-    HWND slider_seek;
     HWND slider_vol;
     HWND lbl_title;
     HWND lbl_info;
@@ -38,7 +35,6 @@ typedef struct AppState {
     int num_peaks;
     RECT wave_rect;
 
-    bool dragging_seek;
     bool dragging_wave;
     int dpi;
 } AppState;
@@ -89,7 +85,6 @@ static void update_transport_ui(void) {
     PlayerState st = player_get_state(&g_app.player);
     EnableWindow(g_app.btn_play, g_app.has_wav);
     EnableWindow(g_app.btn_stop, g_app.has_wav && st != PLAYER_STOPPED);
-    EnableWindow(g_app.slider_seek, g_app.has_wav);
 
     if (st == PLAYER_PLAYING) {
         SetWindowTextW(g_app.btn_play, L"Pause");
@@ -105,7 +100,7 @@ static void update_transport_ui(void) {
     SetWindowTextW(g_app.lbl_vol, vbuf);
 }
 
-static void update_time_and_seek_ui(void) {
+static void update_time_ui(void) {
     double pos = g_app.has_wav ? player_get_position_sec(&g_app.player) : 0.0;
     double dur = g_app.has_wav ? player_get_duration_sec(&g_app.player) : 0.0;
 
@@ -115,16 +110,6 @@ static void update_time_and_seek_ui(void) {
     _snwprintf(full_s, 72, L"%s / %s", cur_s, dur_s);
     full_s[71] = L'\0';
     SetWindowTextW(g_app.lbl_time, full_s);
-
-    if (!g_app.dragging_seek) {
-        int slider_pos = 0;
-        if (dur > 0.0) {
-            slider_pos = (int)((pos / dur) * SEEK_SLIDER_MAX + 0.5);
-            if (slider_pos < 0) slider_pos = 0;
-            if (slider_pos > SEEK_SLIDER_MAX) slider_pos = SEEK_SLIDER_MAX;
-        }
-        SendMessageW(g_app.slider_seek, TBM_SETPOS, TRUE, (LPARAM)slider_pos);
-    }
 }
 
 static void invalidate_waveform(void) {
@@ -159,7 +144,7 @@ static void load_wav_path(const wchar_t *path, bool auto_play) {
         SetWindowTextW(g_app.lbl_info, L"Drop a .wav file here or click Open...");
         rebuild_peaks();
         update_transport_ui();
-        update_time_and_seek_ui();
+        update_time_ui();
         invalidate_waveform();
         return;
     }
@@ -190,7 +175,7 @@ static void load_wav_path(const wchar_t *path, bool auto_play) {
         player_play(&g_app.player);
     }
     update_transport_ui();
-    update_time_and_seek_ui();
+    update_time_ui();
     invalidate_waveform();
 }
 
@@ -226,7 +211,7 @@ static void stop_playback(void) {
     if (!g_app.has_wav) return;
     player_stop(&g_app.player);
     update_transport_ui();
-    update_time_and_seek_ui();
+    update_time_ui();
     invalidate_waveform();
 }
 
@@ -244,7 +229,7 @@ static void seek_from_wave_x(int x) {
     if (frac < 0.0) frac = 0.0;
     if (frac > 1.0) frac = 1.0;
     player_seek(&g_app.player, frac * player_get_duration_sec(&g_app.player));
-    update_time_and_seek_ui();
+    update_time_ui();
     invalidate_waveform();
 }
 
@@ -252,18 +237,19 @@ static void layout_controls(int cw, int ch) {
     int pad = scale_px(14);
     int title_h = scale_px(24);
     int info_h = scale_px(18);
-    int seek_h = scale_px(28);
     int btn_h = scale_px(30);
     int gap = scale_px(8);
+    int time_w = scale_px(110);
 
     int y = pad;
     MoveWindow(g_app.lbl_title, pad, y, cw - 2 * pad, title_h, TRUE);
     y += title_h + scale_px(2);
 
-    MoveWindow(g_app.lbl_info, pad, y, cw - 2 * pad, info_h, TRUE);
+    MoveWindow(g_app.lbl_info, pad, y, cw - 2 * pad - time_w - gap, info_h, TRUE);
+    MoveWindow(g_app.lbl_time, cw - pad - time_w, y, time_w, info_h, TRUE);
     y += info_h + gap;
 
-    int bottom_reserved = pad + btn_h + gap + seek_h + gap;
+    int bottom_reserved = pad + btn_h + gap;
     int wave_h = ch - y - bottom_reserved;
     if (wave_h < scale_px(70)) wave_h = scale_px(70);
 
@@ -273,11 +259,6 @@ static void layout_controls(int cw, int ch) {
     g_app.wave_rect.bottom = y + wave_h;
 
     y += wave_h + gap;
-
-    int time_w = scale_px(110);
-    MoveWindow(g_app.slider_seek, pad, y, cw - 2 * pad - time_w - gap, seek_h, TRUE);
-    MoveWindow(g_app.lbl_time, cw - pad - time_w, y + scale_px(5), time_w, scale_px(20), TRUE);
-    y += seek_h + gap;
 
     int x = pad;
     int w_open = scale_px(72);
@@ -457,11 +438,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 64, 30, hwnd, (HMENU)IDC_BTN_MUTE, NULL, NULL);
 
-        g_app.slider_seek = CreateWindowW(TRACKBAR_CLASSW, L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
-            0, 0, 200, 28, hwnd, (HMENU)IDC_SLIDER_SEEK, NULL, NULL);
-        SendMessageW(g_app.slider_seek, TBM_SETRANGE, TRUE, MAKELONG(0, SEEK_SLIDER_MAX));
-
         g_app.slider_vol = CreateWindowW(TRACKBAR_CLASSW, L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
             0, 0, 110, 28, hwnd, (HMENU)IDC_SLIDER_VOL, NULL, NULL);
@@ -535,31 +511,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
     case WM_HSCROLL: {
         HWND src = (HWND)lParam;
-        int code = LOWORD(wParam);
-        if (src == g_app.slider_seek && g_app.has_wav) {
-            if (code == TB_THUMBTRACK) {
-                g_app.dragging_seek = true;
-                int pos = (int)SendMessageW(g_app.slider_seek, TBM_GETPOS, 0, 0);
-                double target = ((double)pos / SEEK_SLIDER_MAX) *
-                                player_get_duration_sec(&g_app.player);
-                wchar_t cur_s[32], dur_s[32], full_s[72];
-                format_time(target, cur_s, 32);
-                format_time(player_get_duration_sec(&g_app.player), dur_s, 32);
-                _snwprintf(full_s, 72, L"%s / %s", cur_s, dur_s);
-                full_s[71] = L'\0';
-                SetWindowTextW(g_app.lbl_time, full_s);
-            } else if (code == TB_ENDTRACK || code == TB_THUMBPOSITION ||
-                       code == TB_PAGEUP || code == TB_PAGEDOWN ||
-                       code == TB_LINEUP || code == TB_LINEDOWN) {
-                g_app.dragging_seek = false;
-                int pos = (int)SendMessageW(g_app.slider_seek, TBM_GETPOS, 0, 0);
-                double target = ((double)pos / SEEK_SLIDER_MAX) *
-                                player_get_duration_sec(&g_app.player);
-                player_seek(&g_app.player, target);
-                update_time_and_seek_ui();
-                invalidate_waveform();
-            }
-        } else if (src == g_app.slider_vol) {
+        if (src == g_app.slider_vol) {
             int vol = (int)SendMessageW(g_app.slider_vol, TBM_GETPOS, 0, 0);
             player_set_volume(&g_app.player, vol);
             update_transport_ui();
@@ -604,7 +556,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_TIMER: {
         if (wParam == TIMER_UI_UPDATE && g_app.has_wav) {
             if (player_get_state(&g_app.player) == PLAYER_PLAYING) {
-                update_time_and_seek_ui();
+                update_time_ui();
                 invalidate_waveform();
             }
         }
@@ -613,7 +565,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
     case WM_APP_PLAY_DONE: {
         update_transport_ui();
-        update_time_and_seek_ui();
+        update_time_ui();
         invalidate_waveform();
         return 0;
     }
@@ -666,7 +618,7 @@ static bool handle_shortcut(const MSG *msg) {
         if (g_app.has_wav) {
             double pos = player_get_position_sec(&g_app.player);
             player_seek(&g_app.player, pos - 5.0);
-            update_time_and_seek_ui();
+            update_time_ui();
             invalidate_waveform();
             return true;
         }
@@ -675,7 +627,7 @@ static bool handle_shortcut(const MSG *msg) {
         if (g_app.has_wav) {
             double pos = player_get_position_sec(&g_app.player);
             player_seek(&g_app.player, pos + 5.0);
-            update_time_and_seek_ui();
+            update_time_ui();
             invalidate_waveform();
             return true;
         }
