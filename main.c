@@ -36,10 +36,28 @@ typedef struct AppState {
     RECT wave_rect;
 
     bool dragging_wave;
+    bool in_vol_wheel;
+    WNDPROC orig_vol_proc;
     int dpi;
 } AppState;
 
 static AppState g_app;
+
+static LRESULT CALLBACK VolSliderProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_MOUSEWHEEL && g_app.orig_vol_proc) {
+        int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
+        /* Invert delta so wheel-up moves horizontal slider right (louder) and wheel-down moves left (quieter). */
+        int flipped = (zdelta == -32768) ? 32767 : -zdelta;
+        WPARAM new_wparam = MAKEWPARAM(LOWORD(wParam), (WORD)(short)flipped);
+        g_app.in_vol_wheel = true;
+        LRESULT res = CallWindowProcW(g_app.orig_vol_proc, hwnd, msg, new_wparam, lParam);
+        g_app.in_vol_wheel = false;
+        return res;
+    }
+    return g_app.orig_vol_proc
+        ? CallWindowProcW(g_app.orig_vol_proc, hwnd, msg, wParam, lParam)
+        : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
 
 static int scale_px(int px) {
     return MulDiv(px, g_app.dpi, 96);
@@ -443,6 +461,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             0, 0, 110, 28, hwnd, (HMENU)IDC_SLIDER_VOL, NULL, NULL);
         SendMessageW(g_app.slider_vol, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
         SendMessageW(g_app.slider_vol, TBM_SETPOS, TRUE, 85);
+        g_app.orig_vol_proc = (WNDPROC)SetWindowLongPtrW(
+            g_app.slider_vol, GWLP_WNDPROC, (LONG_PTR)VolSliderProc);
 
         HWND ctrls[] = {
             g_app.lbl_info, g_app.lbl_time, g_app.lbl_vol,
@@ -517,6 +537,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             update_transport_ui();
         }
         return 0;
+    }
+
+    case WM_MOUSEWHEEL: {
+        if (!g_app.in_vol_wheel && g_app.slider_vol) {
+            return SendMessageW(g_app.slider_vol, WM_MOUSEWHEEL, wParam, lParam);
+        }
+        break;
     }
 
     case WM_COMMAND: {
